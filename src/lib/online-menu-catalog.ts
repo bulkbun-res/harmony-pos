@@ -140,6 +140,45 @@ import imgDDFrappe from "@/assets/online-menu/drink-fixes/dd-frappe.jpg";
 import imgDDMojito from "@/assets/online-menu/drink-fixes/dd-mojito.jpg";
 import imgDDIcedMatcha from "@/assets/online-menu/drink-fixes/dd-iced-matcha.jpg";
 import imgDDMatchaMilkshake from "@/assets/online-menu/drink-fixes/dd-matcha-milkshake.jpg";
+import imgM12Americano from "@/assets/online-menu/menu-2026-12/americano.jpg";
+import imgM12Cappuccino from "@/assets/online-menu/menu-2026-12/cappuccino.jpg";
+import imgM12Latte from "@/assets/online-menu/menu-2026-12/latte.jpg";
+import imgM12FlatWhite from "@/assets/online-menu/menu-2026-12/flat-white.jpg";
+import imgM12Macchiato from "@/assets/online-menu/menu-2026-12/macchiato.jpg";
+import imgM12Cortado from "@/assets/online-menu/menu-2026-12/cortado.jpg";
+import imgM12DoubleCortado from "@/assets/online-menu/menu-2026-12/double-cortado.jpg";
+import imgM12DoubleMacchiato from "@/assets/online-menu/menu-2026-12/double-macchiato.jpg";
+import imgM12EspressoSingle from "@/assets/online-menu/menu-2026-12/espresso-single.jpg";
+import imgM12EspressoDouble from "@/assets/online-menu/menu-2026-12/espresso-double.jpg";
+import imgM12EspressoShot from "@/assets/online-menu/menu-2026-12/espresso-shot.jpg";
+import imgM12FrenchCoffee from "@/assets/online-menu/menu-2026-12/french-coffee.jpg";
+import imgM12DoubleCoffee from "@/assets/online-menu/menu-2026-12/double-coffee.jpg";
+import imgM12TurkishCoffee from "@/assets/online-menu/menu-2026-12/turkish-coffee.jpg";
+import imgM12HazelnutCoffee from "@/assets/online-menu/menu-2026-12/hazelnut-coffee.jpg";
+import imgM12DoubleHazelnut from "@/assets/online-menu/menu-2026-12/double-hazelnut.jpg";
+import imgM12Tea from "@/assets/online-menu/menu-2026-12/tea.jpg";
+import imgM12Herbal from "@/assets/online-menu/menu-2026-12/herbal.jpg";
+import imgM12CeleryParsley from "@/assets/online-menu/menu-2026-12/celery-parsley.jpg";
+import imgM12OrangeHerbs from "@/assets/online-menu/menu-2026-12/orange-herbs.jpg";
+import imgM12HotChocolate from "@/assets/online-menu/menu-2026-12/hot-chocolate.jpg";
+import imgM12HotCider from "@/assets/online-menu/menu-2026-12/hot-cider.jpg";
+import imgM12HotLotus from "@/assets/online-menu/menu-2026-12/hot-lotus.jpg";
+import imgM12HotMatcha from "@/assets/online-menu/menu-2026-12/hot-matcha.jpg";
+import imgM12Sahlab from "@/assets/online-menu/menu-2026-12/sahlab.jpg";
+import imgM12Mocha from "@/assets/online-menu/menu-2026-12/mocha.jpg";
+import imgM12FriesLarge from "@/assets/online-menu/menu-2026-12/fries-large.jpg";
+import imgM12FriesSmall from "@/assets/online-menu/menu-2026-12/fries-small.jpg";
+import imgM12Sauce from "@/assets/online-menu/menu-2026-12/sauce.jpg";
+import imgM12CaesarChicken from "@/assets/online-menu/menu-2026-12/caesar-chicken.jpg";
+import imgM12MashChickenMeal from "@/assets/online-menu/menu-2026-12/mash-chicken-meal.jpg";
+import imgM12PastaChicken from "@/assets/online-menu/menu-2026-12/pasta-chicken.jpg";
+import imgM12PastaShrimp from "@/assets/online-menu/menu-2026-12/pasta-shrimp.jpg";
+import imgM12BananaPower from "@/assets/online-menu/menu-2026-12/banana-power.jpg";
+import imgM12GreenEnergy from "@/assets/online-menu/menu-2026-12/green-energy.jpg";
+import imgM12Brownies from "@/assets/online-menu/menu-2026-12/brownies.jpg";
+import imgM12Cheesecake from "@/assets/online-menu/menu-2026-12/cheesecake.jpg";
+import imgM12ChocolateFudge from "@/assets/online-menu/menu-2026-12/chocolate-fudge.jpg";
+import imgM12MoltenCake from "@/assets/online-menu/menu-2026-12/molten-cake.jpg";
 import imgNDCortado from "@/assets/online-menu/drink-fixes/cortado.jpg";
 import imgNDMocha from "@/assets/online-menu/drink-fixes/mocha-hot.jpg";
 import imgNDFrench from "@/assets/online-menu/drink-fixes/french-coffee.jpg";
@@ -227,28 +266,28 @@ export const SANDWICH_IMAGES_MAP: Record<string, SandwichBreadImages> = {
 
 /** قاموس الأصناف الأخرى (مكرونة، سلطات، بطاطس، مشروبات) */
 export const OTHER_ITEMS_MAP: Record<string, string> = {
-  "pa-chicken": imgPastaChicken,
-  "my8503ka": imgPastaShrimp,
-  "7lhky7lf": imgMealMashChicken,
-  "sa-caesar": imgSaladCaesar,
-  "hyx4k58m": imgFriesLarge,
-  "2hihobhf": imgFriesSmall,
+  "pa-chicken": imgM12PastaChicken,
+  "my8503ka": imgM12PastaShrimp,
+  "7lhky7lf": imgM12MashChickenMeal,
+  "sa-caesar": imgM12CaesarChicken,
+  "hyx4k58m": imgM12FriesLarge,
+  "2hihobhf": imgM12FriesSmall,
   "dc-banana": imgDDBananaMilk,
   "dc-mango": imgDDMango,
   "dc-guava": imgDDGuava,
   "dc-strawberry": imgDDStrawberry,
   "dc-orange": imgDDOrange,
-  "dh-tea": imgTea,
-  "dh-coffee": imgCoffee,
-  "dh-espresso-s": imgEspressoShot,
-  "dh-espresso-d": imgEspressoShot,
-  "dh-cappuccino": imgCappuccino,
-  "dh-american": imgEspresso,
-  "dh-latte": imgLatte,
-  "dh-flatwhite": imgLatte,
-  "dh-macchiato": imgCappuccino,
-  "dh-herbs": imgHerbs,
-  "dh-celery": imgHerbs,
+  "dh-tea": imgM12Tea,
+  "dh-coffee": imgM12TurkishCoffee,
+  "dh-espresso-s": imgM12EspressoSingle,
+  "dh-espresso-d": imgM12EspressoDouble,
+  "dh-cappuccino": imgM12Cappuccino,
+  "dh-american": imgM12Americano,
+  "dh-latte": imgM12Latte,
+  "dh-flatwhite": imgM12FlatWhite,
+  "dh-macchiato": imgM12Macchiato,
+  "dh-herbs": imgM12Herbal,
+  "dh-celery": imgM12CeleryParsley,
   "dc-water": imgWater,
   "dc-redbull": imgRedBull,
   "dc-vcola": imgVCola,
@@ -264,24 +303,24 @@ export const OTHER_ITEMS_MAP: Record<string, string> = {
   "d68edibr": imgDDMatchaMilkshake,
   "jek5jith": imgNDSmoothie,      // سموزي
   "egz7dnex": imgNDIcedTea,       // ايس تي
-  "qnk5zxhj": imgNDCortado,      // كورتادو
-  "a3hfrb1e": imgNDDoubleCortado, // دبل كورتادو
-  "3xczgstb": imgNDMocha,         // موكا ساخن
-  "qqfe5by2": imgUserFrench,      // فرنساوي دبل
-  "kibrbrvs": imgCappuccino,      // دبل ميكاتو
-  "tsgyk99x": imgSauce,
+  "qnk5zxhj": imgM12Cortado,
+  "a3hfrb1e": imgM12DoubleCortado,
+  "3xczgstb": imgM12Mocha,
+  "qqfe5by2": imgM12FrenchCoffee,
+  "kibrbrvs": imgM12DoubleMacchiato,
+  "tsgyk99x": imgM12Sauce,
   "evbpxctd": imgRedBull,      // Green Energy           // صوص
-  "ck07ormc": imgNDSahlab,      // سحلب مكسرات        // سحلب مكسرات
-  "bx3xauxr": imgNDHotCider,    // هوت سيدر          // هوت سيدر
-  "uez3k94m": imgNDHotChoc,     // هوت شوكليت   // هوت شوكليت
-  "zdctw4b7": imgMatcha,       // هوت ماتشا
-  "56a3ul2b": imgCappuccino,   // هوت لوتس
-  "1ptexqut": imgCoffee,       // قهوه بندق
-  "g1bm47mu": imgCoffee,       // بندق دبل
-  "jh758g7t": imgEspresso,     // قهوه دبل
-  "695no9vc": imgHerbs,        // اعشاب برتقال
+  "ck07ormc": imgM12Sahlab,
+  "bx3xauxr": imgM12HotCider,
+  "uez3k94m": imgM12HotChocolate,
+  "zdctw4b7": imgM12HotMatcha,
+  "56a3ul2b": imgM12HotLotus,
+  "1ptexqut": imgM12HazelnutCoffee,
+  "g1bm47mu": imgM12DoubleHazelnut,
+  "jh758g7t": imgM12DoubleCoffee,
+  "695no9vc": imgM12OrangeHerbs,
   "n7fj79as": imgLatte,          // لبن ساخن
-  "7f3hwwn0": imgEspressoShot, // شوت سبريسو (ساخن)
+  "7f3hwwn0": imgM12EspressoShot,
   "0ow003zr": imgUserKiwi,        // كيوي
   "xh8nuvzv": imgIcedLatte,    // ايس سبانش لاتيه
   "gs566mxs": imgUserYogurt,      // زبادي عسل
@@ -290,6 +329,13 @@ export const OTHER_ITEMS_MAP: Record<string, string> = {
   "ynoraa5k": imgEspressoShot, // شوت سبريسو (بارد)
   "alb0kz7w": imgPastaShrimp,  // شريمب رزويه
   "hi9msdal": imgPastaChicken, // بيستو تشيكن باستا
+
+  "jk83g926": imgM12BananaPower,
+  "rkrxn7n4": imgM12GreenEnergy,
+  "giy29etx": imgM12Brownies,
+  "zuz9xq1c": imgM12Cheesecake,
+  "6tjvhmcv": imgM12ChocolateFudge,
+  "nbkj6ir7": imgM12MoltenCake,
 };
 
 
