@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import {
@@ -156,14 +156,20 @@ function MenuScreen() {
   }, [ticket, loadStatus]);
 
   const groups = useMemo(() => [...menu.groups].sort((a, b) => a.order - b.order), [menu.groups]);
-  const items = useMemo(
-    () =>
-      [...menu.items]
-        .filter((i) => i.available)
-        .filter((i) => (group === "all" ? true : i.groupId === group))
-        .sort((a, b) => a.order - b.order),
-    [menu.items, group],
-  );
+  const items = useMemo(() => {
+    // ترتيب المجموعات زي ما هي معرّفة، وبعدين ترتيب الصنف جوه مجموعته
+    const gOrder = new Map(groups.map((g) => [g.id, g.order]));
+    return [...menu.items]
+      .filter((i) => i.available)
+      .filter((i) => (group === "all" ? true : i.groupId === group))
+      .sort((a, b) => {
+        const ga = gOrder.get(a.groupId) ?? 9999;
+        const gb = gOrder.get(b.groupId) ?? 9999;
+        if (ga !== gb) return ga - gb;
+        if (a.order !== b.order) return a.order - b.order;
+        return a.name.localeCompare(b.name, "ar");
+      });
+  }, [menu.items, groups, group]);
 
   // لو صنف بقى غير متاح بعد ما العميل ضافه، يتشال من السلة تلقائيًا
   useEffect(() => {
@@ -430,14 +436,28 @@ function MenuScreen() {
             <p className="text-xs text-muted-foreground">برجاء مراجعة الكاشير أو المحاولة بعد قليل.</p>
           </div>
         )}
-        {items.map((item) => {
+        {items.map((item, idx) => {
           const isSandwich = Boolean(SANDWICH_IMAGES_MAP[item.id]);
+          const showHeader =
+            group === "all" && (idx === 0 || items[idx - 1]?.groupId !== item.groupId);
           const currentBread = selectedBreads[item.id] || "french";
           const groupName = groups.find((g) => g.id === item.groupId)?.name ?? "";
           const itemImg = resolveOnlineItemImage(item, currentBread, groupName);
           const displayName = item.id === "sl-turkish" ? "تركي مدخن" : item.name;
 
           return (
+            <Fragment key={item.id}>
+              {showHeader && (
+                <div className="col-span-full mt-2 flex items-center gap-3">
+                  <h2 className="text-lg font-black text-foreground">
+                    {groups.find((g) => g.id === item.groupId)?.name}
+                  </h2>
+                  <span className="h-px flex-1 bg-border" />
+                  <span className="text-[11px] font-bold text-muted-foreground">
+                    {items.filter((x) => x.groupId === item.groupId).length} صنف
+                  </span>
+                </div>
+              )}
             <article
               key={item.id}
               className={cn(
@@ -531,6 +551,7 @@ function MenuScreen() {
                 </Button>
               </div>
             </article>
+            </Fragment>
           );
         })}
       </main>
