@@ -55,6 +55,8 @@ export interface OrderDTO {
   service: number;
   taxRate: number;
   tax: number;
+  /** رسوم توصيل (طلبات المنيو المحوّلة لفاتورة) — جزء من الإجمالي */
+  deliveryFee: number;
   total: number;
   paymentMethod: PaymentMethod | null;
   paidAt: string | null;
@@ -76,6 +78,7 @@ export interface SettingsDTO {
   tablesServicePct: number;
   talabatMarkupPct: number;
   taxPct: number;
+  deliveryFee: number;
 }
 
 /** سطر داخل السلة في الواجهة (قبل الحفظ) */

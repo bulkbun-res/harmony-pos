@@ -776,6 +776,7 @@ function ChannelsSettings() {
   const [service, setService] = useState("0");
   const [markup, setMarkup] = useState("20");
   const [tax, setTax] = useState("0");
+  const [fee, setFee] = useState("50");
   const [busy, setBusy] = useState(false);
   const [tables, setTables] = useState<{ id: string; name: string; zone: string; seats: number }[]>([]);
   const [newName, setNewName] = useState("");
@@ -787,6 +788,7 @@ function ChannelsSettings() {
       setService(String(s1.tablesServicePct));
       setMarkup(String(s1.talabatMarkupPct));
       setTax(String(s1.taxPct));
+      setFee(String(s1.deliveryFee));
       setTables(t1);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "تعذر تحميل الإعدادات");
@@ -805,6 +807,7 @@ function ChannelsSettings() {
           tablesServicePct: Number(service) || 0,
           talabatMarkupPct: Number(markup) || 0,
           taxPct: Number(tax) || 0,
+          deliveryFee: Number(fee) || 0,
         },
       });
       toast.success("تم حفظ إعدادات القنوات");
@@ -822,7 +825,7 @@ function ChannelsSettings() {
         <p className="mb-4 text-xs text-muted-foreground">
           نسبة الخدمة بتتطبق على الترابيزات بس. زيادة طلبات بتتدفن في سعر كل سطر.
         </p>
-        <div className="grid gap-3 sm:grid-cols-3">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <div className="space-y-1.5">
             <Label>خدمة الترابيزات %</Label>
             <Input type="number" value={service} onChange={(e) => setService(e.target.value)} />
@@ -834,6 +837,10 @@ function ChannelsSettings() {
           <div className="space-y-1.5">
             <Label>ضريبة الترابيزات %</Label>
             <Input type="number" value={tax} onChange={(e) => setTax(e.target.value)} />
+          </div>
+          <div className="space-y-1.5">
+            <Label>رسوم التوصيل (ج.م)</Label>
+            <Input type="number" min="0" value={fee} onChange={(e) => setFee(e.target.value)} />
           </div>
         </div>
         <Button className="mt-4 font-extrabold" disabled={busy} onClick={() => void doSave()}>

@@ -510,6 +510,7 @@ function PosScreen() {
       taxRate: taxPct,
       tax,
       total,
+      deliveryFee: 0,
       paymentMethod: null,
       paidAt: null,
       shiftId: state.activeShift?.id ?? null,

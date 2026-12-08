@@ -17,6 +17,11 @@ export interface ReceiptMeta {
   title?: string;
   customer?: string;
   phone?: string;
+  /** عنوان التوصيل */
+  address?: string;
+  locationUrl?: string;
+  /** صورة QR (data URL) بتفتح موقع التوصيل على تليفون السايق */
+  qrDataUrl?: string;
   footer?: string;
 }
 
@@ -66,6 +71,8 @@ export function printReceipt(order: Order, meta: ReceiptMeta = {}) {
   <h1>Bulk Bun — ${esc(meta.title ?? "فاتورة")}</h1>
   <div class="sub">فاتورة رقم #${order.orderNo}<br/>${fmtDate(order.createdAt)}</div>
   <div class="sub">${channelLine}</div>
+  ${meta.address ? `<div class="sub">${esc(meta.address)}</div>` : ""}
+  ${meta.qrDataUrl ? `<div style="text-align:center;margin:4px 0"><img src="${meta.qrDataUrl}" alt="site" width="110" height="110" /></div>` : ""}
   ${meta.customer ? `<div class="sub">العميل: ${esc(meta.customer)}${meta.phone ? ` — ${esc(meta.phone)}` : ""}</div>` : ""}
   <div class="hr"></div>
   <table>${lines}</table>
@@ -75,6 +82,7 @@ export function printReceipt(order: Order, meta: ReceiptMeta = {}) {
     ${order.discount > 0 ? `<tr><td>خصم</td><td class="num">- ${EGP(order.discount)}</td></tr>` : ""}
     ${order.service > 0 ? `<tr><td>خدمة ${order.serviceRate}%</td><td class="num">${EGP(order.service)}</td></tr>` : ""}
     ${order.tax > 0 ? `<tr><td>ضريبة ${order.taxRate}%</td><td class="num">${EGP(order.tax)}</td></tr>` : ""}
+    ${order.deliveryFee > 0 ? `<tr><td>توصيل</td><td class="num">${EGP(order.deliveryFee)}</td></tr>` : ""}
   </table>
   <div class="total"><span>الإجمالي</span><span>${EGP(order.total)}</span></div>
   ${payLabel ? `<div class="hr"></div><table><tr><td>${esc(payLabel)}</td><td class="num">${EGP(order.total)}</td></tr></table>` : ""}

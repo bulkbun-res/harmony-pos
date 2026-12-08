@@ -48,6 +48,7 @@ export async function readSettings(db: D1Database): Promise<SettingsDTO> {
     tablesServicePct: map.get("tables_service_pct") ?? 0,
     talabatMarkupPct: map.get("talabat_markup_pct") ?? 20,
     taxPct: map.get("tax_pct") ?? 0,
+    deliveryFee: map.get("delivery_fee") ?? 50,
   };
 }
 
@@ -84,9 +85,8 @@ type PricedLine = {
 
 /** يحدد أسعار الأسطر من نسخة المنيو + معامل القناة */
 function priceLines(menu: Awaited<ReturnType<typeof loadMenu>>, channel: Channel, markupPct: number, lines: LineInput[]): PricedLine[] {
-  const byId = new Map(menu.items.map((i) => [i.id, i]));
   return lines.map((l) => {
-    const item = byId.get(l.itemId);
+    const { item, suffix } = resolveMenuItem(menu, l.itemId);
     if (!item) throw new Error(`الصنف غير موجود في المنيو: ${l.itemId}`);
     if (!item.available) throw new Error(`الصنف غير متاح حاليًا: ${item.name}`);
 
@@ -109,7 +109,7 @@ function priceLines(menu: Awaited<ReturnType<typeof loadMenu>>, channel: Channel
       qty: l.qty,
       lineTotal: round2(unitPrice * l.qty),
       modifiers: mods,
-      note: l.note ?? null,
+      note: l.note ?? (suffix ? `خبز: ${suffix}` : null),
     };
   });
 }
@@ -119,11 +119,23 @@ function totalsFor(
   discount: number,
   serviceRate: number,
   taxPct: number,
+  deliveryFee = 0,
 ) {
   const base = Math.max(0, round2(subtotal - discount));
   const service = round2(base * (serviceRate / 100));
   const tax = round2((base + service) * (taxPct / 100));
-  return { service, tax, total: round2(base + service + tax) };
+  return { service, tax, total: round2(base + service + tax + deliveryFee) };
+}
+
+/** يحل "<itemId>-<breadKey>" (اللي المنيو الإلكتروني بيبعته لما العميل يختار نوع الخبز) للصنف الأساسي */
+function resolveMenuItem(menu: Awaited<ReturnType<typeof loadMenu>>, id: string) {
+  const exact = menu.items.find((i) => i.id === id);
+  if (exact) return { item: exact, suffix: "" };
+  let best: (typeof menu.items)[number] | undefined;
+  for (const it of menu.items) {
+    if (id.startsWith(`${it.id}-`) && (!best || it.id.length > best.id.length)) best = it;
+  }
+  return best ? { item: best, suffix: id.slice(best.id.length + 1) } : { item: undefined, suffix: "" };
 }
 
 async function loadOrder(db: D1Database, orderId: string): Promise<OrderDTO> {
@@ -181,6 +193,7 @@ async function loadOrder(db: D1Database, orderId: string): Promise<OrderDTO> {
     service: Number(row["service"]),
     taxRate: Number(row["tax_rate"]),
     tax: Number(row["tax"]),
+    deliveryFee: Number(row["delivery_fee"] ?? 0),
     total: Number(row["total"]),
     paymentMethod: (row["payment_method"] as OrderDTO["paymentMethod"]) ?? null,
     paidAt: (row["paid_at"] as string | null) ?? null,
@@ -204,7 +217,7 @@ async function recalcOrder(db: D1Database, orderId: string) {
   const head = await db
     .prepare("SELECT discount, service_rate, tax_rate FROM orders WHERE id = ?")
     .bind(orderId)
-    .first<{ discount: number; service_rate: number; tax_rate: number }>();
+    .first<{ discount: number; service_rate: number; tax_rate: number; delivery_fee: number }>();
   if (!head) throw new Error("الفاتورة غير موجودة");
 
   const sum = await db
@@ -217,6 +230,7 @@ async function recalcOrder(db: D1Database, orderId: string) {
     Number(head.discount),
     Number(head.service_rate),
     Number(head.tax_rate),
+    Number(head.delivery_fee ?? 0),
   );
 
   await db
@@ -275,6 +289,7 @@ export const updatePosSettingsFn = createServerFn({ method: "POST" })
       tablesServicePct: z.number().min(0).max(100).optional(),
       talabatMarkupPct: z.number().min(0).max(200).optional(),
       taxPct: z.number().min(0).max(100).optional(),
+      deliveryFee: z.number().min(0).max(500).optional(),
     }),
   )
   .handler(async ({ data }) => {
@@ -285,6 +300,7 @@ export const updatePosSettingsFn = createServerFn({ method: "POST" })
       tables_service_pct: data.tablesServicePct,
       talabat_markup_pct: data.talabatMarkupPct,
       tax_pct: data.taxPct,
+      delivery_fee: data.deliveryFee,
     };
     for (const [k, v] of Object.entries(map)) {
       if (v === undefined) continue;
@@ -318,6 +334,8 @@ export const createOrderFn = createServerFn({ method: "POST" })
       externalRef: z.string().max(64).optional(),
       customerName: z.string().max(120).optional(),
       customerPhone: z.string().max(32).optional(),
+      // رسوم توصيل (لطلبات المنيو المحوّلة لفاتورة)
+      deliveryFee: z.number().min(0).max(500).optional(),
       // دفع فوري
       payNow: paymentSchema.optional(),
       /** مفتاح منع التكرار */
@@ -375,7 +393,8 @@ export const createOrderFn = createServerFn({ method: "POST" })
     const discount = round2(data.discount ?? 0);
     const serviceRate = data.channel === "table" ? settings.tablesServicePct : 0;
     const taxRate = data.channel === "table" ? settings.taxPct : 0;
-    const { service, tax, total } = totalsFor(subtotal, discount, serviceRate, taxRate);
+    const deliveryFee = round2(data.deliveryFee ?? 0);
+    const { service, tax, total } = totalsFor(subtotal, discount, serviceRate, taxRate, deliveryFee);
 
     const orderId = crypto.randomUUID();
     const orderNo = await allocateOrderNo(db);
@@ -386,10 +405,10 @@ export const createOrderFn = createServerFn({ method: "POST" })
       db
         .prepare(
           `INSERT INTO orders (id, channel, order_no, status, subtotal, discount,
-             service_rate, service, tax_rate, tax, total,
+             service_rate, service, tax_rate, tax, total, delivery_fee,
              payment_method, paid_at, shift_id, user_id, user_name,
              business_date, created_at, updated_at, idempotency_key)
-           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
         )
         .bind(
           orderId,
@@ -403,6 +422,7 @@ export const createOrderFn = createServerFn({ method: "POST" })
           taxRate,
           tax,
           total,
+          deliveryFee,
           data.payNow ?? null,
           data.payNow ? ts : null,
           data.shiftId ?? null,
@@ -857,6 +877,7 @@ export const listOrdersFn = createServerFn({ method: "GET" })
         service: Number(row["service"]),
         taxRate: Number(row["tax_rate"]),
         tax: Number(row["tax"]),
+        deliveryFee: Number(row["delivery_fee"] ?? 0),
         total: Number(row["total"]),
         paymentMethod: (row["payment_method"] as OrderDTO["paymentMethod"]) ?? null,
         paidAt: (row["paid_at"] as string | null) ?? null,

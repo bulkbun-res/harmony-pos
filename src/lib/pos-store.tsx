@@ -1118,6 +1118,10 @@ export interface SaveOrderInput {
   payNow?: PaymentMethod | undefined;
   /** مفتاح منع التكرار */
   idempotencyKey?: string | undefined;
+  /** رسوم توصيل (طلبات المنيو) — بتتحسب في الإجمالي على السيرفر */
+  deliveryFee?: number | undefined;
+  /** ملاحظة على الفاتورة (مثل عنوان التوصيل) */
+  note?: string | undefined;
 }
 
 interface Ctx {
@@ -1462,6 +1466,8 @@ export function PosProvider({ children }: { children: ReactNode }) {
             customerPhone: input.customerPhone,
             payNow: input.payNow,
             idempotencyKey: input.idempotencyKey,
+            deliveryFee: input.deliveryFee,
+            note: input.note,
           },
         });
 

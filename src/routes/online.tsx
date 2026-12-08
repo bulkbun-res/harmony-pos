@@ -33,7 +33,13 @@ import {
 } from "@/components/ui/dialog";
 import { usePos } from "@/lib/pos-store";
 import { useMenuPublisher } from "@/lib/use-online-orders";
-import { posListOrders, posMarkPaid, posProposeEdit, posSetStatus } from "@/lib/online.functions";
+import {
+  posListOrders,
+  posMarkPaid,
+  posProposeEdit,
+  posSetStatus,
+  posSetFulfillmentFn,
+} from "@/lib/online.functions";
 import { PUBLIC_MENU_URL } from "@/lib/public-url";
 import {
   ONLINE_PAYMENT_LABEL,
@@ -82,6 +88,32 @@ const APPROVAL_TIMEOUT_MS = 5 * 60 * 1000;
 const fmt = (t: string) =>
   new Date(t).toLocaleTimeString("ar-EG", { hour: "2-digit", minute: "2-digit" });
 
+/** بيحول أسطر طلب المنيو لأسطر فاتورة كاشير — وبيحل "<itemId>-<breadKey>" للصنف الأساسي */
+function toPosLines(items: OnlineLine[], posItems: { id: string; name: string }[]) {
+  return items.map((l) => {
+    if (posItems.some((i) => i.id === l.itemId)) return { itemId: l.itemId, qty: l.qty };
+    const base = posItems
+      .filter((i) => l.itemId.startsWith(`${i.id}-`))
+      .sort((a, b) => b.id.length - a.id.length)[0];
+    if (!base) return { itemId: l.itemId, qty: l.qty };
+    const label = l.name.replace(base.name, "").replace(/[()]/g, "").trim();
+    return { itemId: base.id, qty: l.qty, ...(label ? { note: `خبز: ${label}` } : {}) };
+  });
+}
+
+/** ملاحظة الفاتورة: عنوان التوصيل (بيتحفظ في counter_orders.note) */
+function orderNote(o: OnlineOrderRow): string | undefined {
+  if (o.fulfillment !== "delivery" || !o.address) return undefined;
+  return `توصيل: ${o.address}${o.location_url ? ` — ${o.location_url}` : ""}`.slice(0, 300);
+}
+
+/** لينك واتساب لرقم مصري */
+function waLink(phone: string) {
+  const p = phone.replace(/[\s-]/g, "");
+  const intl = p.startsWith("+") ? p : p.startsWith("20") ? `+${p}` : p.startsWith("01") && p.length === 11 ? `+20${p}` : p;
+  return `https://wa.me/${intl}`;
+}
+
 function OnlineScreen() {
   const { state, saveOrder } = usePos();
   const list = useServerFn(posListOrders);
@@ -90,6 +122,7 @@ function OnlineScreen() {
   const verifyServer = useServerFn(verifyPaymentFn);
   const rejectServer = useServerFn(rejectReceiptFn);
   const propose = useServerFn(posProposeEdit);
+  const setFulfillmentServer = useServerFn(posSetFulfillmentFn);
   const { publish, publishing, lastPublished } = useMenuPublisher();
 
   const [orders, setOrders] = useState<OnlineOrderRow[]>([]);
@@ -141,10 +174,12 @@ function OnlineScreen() {
     const lines = useProposed ? (o.proposed_items ?? o.items) : o.items;
     await saveOrder({
       channel: "counter",
-      lines: lines.map((l) => ({ itemId: l.itemId, qty: l.qty })),
+      lines: toPosLines(lines, state.items),
       idempotencyKey: `online-${o.id}`,
       customerName: `${o.customer_name} — ${o.customer_phone}`,
       ...(o.discount > 0 ? { discount: o.discount } : {}),
+      ...(o.delivery_fee > 0 ? { deliveryFee: o.delivery_fee } : {}),
+      ...(orderNote(o) ? { note: orderNote(o) } : {}),
     });
     await setStatus({ data: { id: o.id, status: "preparing", applyProposed: useProposed } });
     toast.success(`جاري تجهيز الطلب #${o.order_no} — اتخصم من المخزن`);
@@ -164,11 +199,13 @@ function OnlineScreen() {
     await markPaid({ data: { id: o.id, method: method as OnlinePaymentMethod, amount: t.total } });
     const saved = await saveOrder({
       channel: "counter",
-      lines: o.items.map((l) => ({ itemId: l.itemId, qty: l.qty })),
+      lines: toPosLines(o.items, state.items),
       idempotencyKey: `online-${o.id}`,
       payNow: method,
       customerName: `${o.customer_name} — ${o.customer_phone}`,
       ...(o.discount > 0 ? { discount: o.discount } : {}),
+      ...(o.delivery_fee > 0 ? { deliveryFee: o.delivery_fee } : {}),
+      ...(orderNote(o) ? { note: orderNote(o) } : {}),
     });
     toast.success(
       `تم تأكيد الدفع (${ONLINE_PAYMENT_LABEL[method as OnlinePaymentMethod]}) — ${EGP(saved.total)}`,
@@ -177,6 +214,7 @@ function OnlineScreen() {
       title: `طلب أونلاين #${o.order_no}`,
       customer: o.customer_name,
       phone: o.customer_phone,
+      ...(o.fulfillment === "delivery" && o.address ? { address: `توصيل إلى: ${o.address}` } : {}),
     });
     void refresh();
   };
@@ -207,57 +245,89 @@ function OnlineScreen() {
   };
 
   /** طباعة فاتورة الطلب الأونلاين (نسخة للعرض فقط) */
-  const printOnline = (o: OnlineOrderRow) => {
-    const t = invoiceTotal(o);
-    const order: Order = {
-      id: `online-${o.id}`,
-      channel: "counter",
-      orderNo: o.order_no,
-      status: "paid",
-      subtotal: t.subtotal,
-      discount: 0,
-      serviceRate: 0,
-      service: 0,
-      taxRate: 0,
-      tax: 0,
-      total: o.paid_amount ?? t.total,
-      paymentMethod: (o.payment_method ?? "cash") as PaymentMethod,
-      paidAt: o.paid_at ?? null,
-      shiftId: null,
-      userName: null,
-      createdAt: o.created_at,
-      updatedAt: o.created_at,
-      tableId: null,
-      tableName: null,
-      guests: null,
-      openedAt: null,
-      closedAt: null,
-      externalRef: String(o.order_no),
-      idempotencyKey: `online-${o.id}`,
-      lines: o.items.map((l, i) => ({
-        id: `${o.id}-${i}`,
-        itemId: l.itemId,
-        name: l.name,
-        basePrice: l.unitPrice,
-        unitPrice: l.unitPrice,
-        qty: l.qty,
-        lineTotal: l.unitPrice * l.qty,
-        kind: "item" as const,
-        parentLineId: null,
-        modifiers: [],
-        modifierNames: [],
-        note: null,
-        voided: false,
-      })),
-    };
-    if (
-      !printReceipt(order, {
-        title: `طلب أونلاين #${o.order_no}`,
-        customer: o.customer_name,
-        phone: o.customer_phone,
-      })
-    )
-      toast.error("اسمح بالنوافذ المنبثقة للطباعة");
+  /** الكاشير يغيّر طريقة الاستلام (العميل اتصل مثلًا) */
+  const setFulfillment = async (o: OnlineOrderRow, f: "pickup" | "delivery") => {
+    const typed = f === "delivery" ? window.prompt("عنوان التوصيل؟ (سيبه فاضي لو للعميل عنوان محفوظ)", "") : null;
+    if (f === "delivery" && typed === null) return;
+    try {
+      const r = await setFulfillmentServer({
+        data: {
+          id: o.id,
+          fulfillment: f,
+          ...(f === "delivery" && typed?.trim() ? { address: typed.trim() } : {}),
+        },
+      });
+      toast.success(f === "delivery" ? `توصيل — ${r.address ?? ""} (+${r.deliveryFee} ج.م)` : "بقى استلام من المحل");
+      void refresh();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "تعذر التعديل");
+    }
+  };
+
+  const printOnline = async (o: OnlineOrderRow) => {
+  const t = invoiceTotal(o);
+  const order: Order = {
+    id: `online-${o.id}`,
+    channel: "counter",
+    orderNo: o.order_no,
+    status: "paid",
+    subtotal: t.subtotal,
+    discount: 0,
+    serviceRate: 0,
+    service: 0,
+    taxRate: 0,
+    tax: 0,
+    deliveryFee: o.delivery_fee,
+    total: o.paid_amount ?? t.total,
+    paymentMethod: (o.payment_method ?? "cash") as PaymentMethod,
+    paidAt: o.paid_at ?? null,
+    shiftId: null,
+    userName: null,
+    createdAt: o.created_at,
+    updatedAt: o.created_at,
+    tableId: null,
+    tableName: null,
+    guests: null,
+    openedAt: null,
+    closedAt: null,
+    externalRef: String(o.order_no),
+    idempotencyKey: `online-${o.id}`,
+    lines: o.items.map((l, i) => ({
+      id: `${o.id}-${i}`,
+      itemId: l.itemId,
+      name: l.name,
+      basePrice: l.unitPrice,
+      unitPrice: l.unitPrice,
+      qty: l.qty,
+      lineTotal: l.unitPrice * l.qty,
+      kind: "item" as const,
+      parentLineId: null,
+      modifiers: [],
+      modifierNames: [],
+      note: null,
+      voided: false,
+    })),
+  };
+  // ورقة التوصيل: العنوان + QR بيفتح الموقع على تليفون السايق
+  let qr: string | undefined;
+  if (o.fulfillment === "delivery" && o.location_url) {
+    try {
+      const { default: QRCode } = await import("qrcode");
+      qr = await QRCode.toDataURL(o.location_url, { width: 240, margin: 1 });
+    } catch {
+      qr = undefined;
+    }
+  }
+  if (
+    !printReceipt(order, {
+      title: `طلب أونلاين #${o.order_no}`,
+      customer: o.customer_name,
+      phone: o.customer_phone,
+      ...(o.fulfillment === "delivery" && o.address ? { address: `توصيل إلى: ${o.address}` } : {}),
+      ...(qr ? { qrDataUrl: qr } : {}),
+    })
+  )
+    toast.error("اسمح بالنوافذ المنبثقة للطباعة");
   };
 
 
@@ -308,6 +378,11 @@ function OnlineScreen() {
                   {o.discount > 0 && (
                     <span className="rounded-lg bg-emerald-500/15 px-2 py-0.5 text-[11px] font-black text-emerald-400">
                       خصم {o.promo_code ?? ""}
+                    </span>
+                  )}
+                  {o.fulfillment === "delivery" && (
+                    <span className="rounded-lg bg-amber-500/15 px-2 py-0.5 text-[11px] font-black text-amber-400">
+                      توصيل {o.delivery_fee > 0 ? `+${o.delivery_fee}` : ""}
                     </span>
                   )}
                   {o.table_no && (
@@ -362,6 +437,19 @@ function OnlineScreen() {
                   )}
                 </div>
 
+                {o.fulfillment === "delivery" && o.address && (
+                  <div className="mt-2 flex flex-wrap items-center gap-2 rounded-xl bg-amber-500/10 px-3 py-2 text-xs">
+                    <span className="font-extrabold">{o.address}</span>
+                    {o.location_url && (
+                      <a href={o.location_url} target="_blank" rel="noreferrer" className="font-black text-primary underline">
+                        الخريطة
+                      </a>
+                    )}
+                    <a href={waLink(o.customer_phone)} target="_blank" rel="noreferrer" className="font-black text-primary underline">
+                      واتساب
+                    </a>
+                  </div>
+                )}
                 {o.payment_status === "rejected" && o.reject_note && (
                   <p className="mt-1 text-[11px] font-bold text-destructive">
                     سبب الرفض: {o.reject_note}
@@ -381,6 +469,12 @@ function OnlineScreen() {
                     <span>الإجمالي (قبل الخدمة والضريبة)</span>
                     <span className="text-primary">{EGP(sumLines(lines))}</span>
                   </div>
+                  {o.delivery_fee > 0 && (
+                    <div className="flex justify-between text-xs text-muted-foreground">
+                      <span>توصيل</span>
+                      <span className="font-bold">{EGP(o.delivery_fee)}</span>
+                    </div>
+                  )}
                 </div>
 
                 {waiting && (
@@ -474,7 +568,18 @@ function OnlineScreen() {
                       <Pencil className="h-4 w-4" /> تعديل الطلب
                     </Button>
                   )}
-                  <Button variant="secondary" className="h-11" onClick={() => printOnline(o)}>
+                  {!o.paid_at &&
+                    (o.status === "new" || o.status === "approved" || o.status === "preparing") &&
+                    (o.fulfillment === "delivery" ? (
+                      <Button variant="secondary" className="h-11" onClick={() => void setFulfillment(o, "pickup")}>
+                        رجّع استلام من المحل
+                      </Button>
+                    ) : (
+                      <Button variant="secondary" className="h-11" onClick={() => void setFulfillment(o, "delivery")}>
+                        توصيل
+                      </Button>
+                    ))}
+                  <Button variant="secondary" className="h-11" onClick={() => void printOnline(o)}>
                     <Printer className="h-4 w-4" /> طباعة الفاتورة
                   </Button>
                   {o.status !== "ready" && (
@@ -522,7 +627,7 @@ function OnlineScreen() {
                         variant="ghost"
                         size="sm"
                         className="h-7 shrink-0 px-2"
-                        onClick={() => printOnline(o)}
+                        onClick={() => void printOnline(o)}
                       >
                         <Printer className="h-3.5 w-3.5" />
                       </Button>
@@ -730,7 +835,7 @@ function EditOrderDialog({
 
         <div className="flex items-center justify-between rounded-xl bg-primary/15 px-3 py-2">
           <span className="font-extrabold">إجمالي بعد التعديل</span>
-          <span className="text-lg font-black text-primary">{EGP(sumLines(lines))}</span>
+          <span className="text-lg font-black text-primary">{EGP(sumLines(lines) + (order?.delivery_fee ?? 0))}</span>
         </div>
 
         <DialogFooter>

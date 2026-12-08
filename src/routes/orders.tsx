@@ -253,6 +253,7 @@ function OrdersScreen() {
                 {selected.discount > 0 && <Row label="خصم" value={`- ${EGP(selected.discount)}`} />}
                 <Row label="خدمة" value={EGP(selected.service)} />
                 <Row label="ضريبة" value={EGP(selected.tax)} />
+                {selected.deliveryFee > 0 && <Row label="توصيل" value={EGP(selected.deliveryFee)} />}
                 <div className="mt-1 flex items-center justify-between rounded-xl bg-primary/15 px-3 py-2">
                   <span className="font-extrabold">الإجمالي</span>
                   <span className="text-xl font-black text-primary">{EGP(selected.total)}</span>

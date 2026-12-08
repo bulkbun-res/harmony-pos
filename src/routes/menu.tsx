@@ -29,7 +29,7 @@ import {
   respondToProposal,
 } from "@/lib/online.functions";
 import { getActivePromosFn, checkPromoFn } from "@/lib/promo.functions";
-import { attachReceiptFn } from "@/lib/online.functions";
+import { attachReceiptFn, lookupCustomerFn } from "@/lib/online.functions";
 import { uploadToImgBB, shrinkImage } from "@/lib/imgbb";
 import {
   ONLINE_PAYMENT_LABEL,
@@ -66,6 +66,9 @@ export const Route = createFileRoute("/menu")({
 });
 
 const STORAGE_KEY = "bulkbun-online-order";
+/** بيانات العميل على جهازه (من غير يوزر) — آخر اسم/رقم/عنوان */
+const CUSTOMER_KEY = "bulkbun-online-customer";
+type SavedCustomer = { name?: string; phone?: string; address?: string; locationUrl?: string };
 
 const BREAD_OPTIONS = [
   { key: "french", label: "خبز فرنسي", shortLabel: "فرنسي", icon: "🥖" },
@@ -82,6 +85,7 @@ function MenuScreen() {
   const loadPromos = useServerFn(getActivePromosFn);
   const checkPromo = useServerFn(checkPromoFn);
   const reattach = useServerFn(attachReceiptFn);
+  const lookupCustomer = useServerFn(lookupCustomerFn);
 
   const [menu, setMenu] = useState<PublicMenu>({ groups: [], items: [] });
   const [loading, setLoading] = useState(true);
@@ -96,6 +100,15 @@ function MenuScreen() {
   const [order, setOrder] = useState<CustomerOrderView | null>(null);
   const [selectedBreads, setSelectedBreads] = useState<Record<string, string>>({});
 
+  // ── التوصيل ──
+  const [fulfillment, setFulfillment] = useState<"pickup" | "delivery">("pickup");
+  const [address, setAddress] = useState("");
+  const [locationUrl, setLocationUrl] = useState<string | null>(null);
+  const [useSavedAddress, setUseSavedAddress] = useState(false);
+  const [hasSavedAddress, setHasSavedAddress] = useState(false);
+  const [locating, setLocating] = useState(false);
+  const [deliveryFee, setDeliveryFee] = useState(50);
+
   // ── البرومو ──
   const [promos, setPromos] = useState<
     { id: string; discountPct: number; startsAt: string; endsAt: string }[]
@@ -105,6 +118,29 @@ function MenuScreen() {
   const [promoInput, setPromoInput] = useState("");
   const [applied, setApplied] = useState<{ code: string; pct: number } | null>(null);
   const [promoMsg, setPromoMsg] = useState<string | null>(null);
+
+  // عنوان محفوظ برقم التليفون (الميزة ب) — السيرفر بيرجع نعم/لا بس
+  useEffect(() => {
+    const p = phone.trim();
+    if (!/^[0-9+\s-]{8,20}$/.test(p)) {
+      setHasSavedAddress(false);
+      return;
+    }
+    let alive = true;
+    const t = setTimeout(() => {
+      lookupCustomer({ data: { phone: p } })
+        .then((r) => {
+          if (alive) setHasSavedAddress(!!r.hasSaved);
+        })
+        .catch(() => {
+          if (alive) setHasSavedAddress(false);
+        });
+    }, 500);
+    return () => {
+      alive = false;
+      clearTimeout(t);
+    };
+  }, [phone, lookupCustomer]);
 
   // ── الدفع ──
   const [payMethod, setPayMethod] = useState<"cash" | "instapay" | "vodafone">("cash");
@@ -117,6 +153,7 @@ function MenuScreen() {
       const r = await loadMenu({});
       if (!alive) return;
       setMenu(r.menu);
+      setDeliveryFee(Number(r.deliveryFee ?? 50));
       setLoading(false);
     };
     void refresh();
@@ -124,6 +161,15 @@ function MenuScreen() {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (raw) setTicket(JSON.parse(raw) as { id: string; token: string });
+      // بيانات العميل المحفوظة على جهازه (الميزة أ)
+      const cust = localStorage.getItem(CUSTOMER_KEY);
+      if (cust) {
+        const c = JSON.parse(cust) as SavedCustomer;
+        if (c.name) setName(c.name);
+        if (c.phone) setPhone(c.phone);
+        if (c.address) setAddress(c.address);
+        if (c.locationUrl) setLocationUrl(c.locationUrl);
+      }
     } catch {
       /* ignore */
     }
@@ -257,7 +303,8 @@ function MenuScreen() {
   const discountValue = applied
     ? Math.round(subtotal * (applied.pct / 100) * 100) / 100
     : 0;
-  const total = Math.max(0, Math.round((subtotal - discountValue) * 100) / 100);
+  const fee = fulfillment === "delivery" ? deliveryFee : 0;
+  const total = Math.round((Math.max(0, subtotal - discountValue) + fee) * 100) / 100;
   const count = cart.reduce((s, l) => s + l.qty, 0);
 
   const TRANSFER_NUMBER = "01022670540";
@@ -312,12 +359,42 @@ function MenuScreen() {
     }
   };
 
+  /** مشاركة الموقع — ميزة مجانية في المتصفح بتطلع لينك خرائط جوجل */
+  const shareLocation = () => {
+    if (!navigator.geolocation) {
+      toast.error("متصفحك مش بيدعم مشاركة الموقع — اكتب العنوان");
+      return;
+    }
+    setLocating(true);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const { latitude, longitude } = pos.coords;
+        setLocationUrl(`https://www.google.com/maps?q=${latitude.toFixed(6)},${longitude.toFixed(6)}`);
+        setLocating(false);
+        toast.success("تم مشاركة الموقع");
+      },
+      () => {
+        setLocating(false);
+        toast.error("مقدرناش نجيب الموقع — اكتب العنوان");
+      },
+      { timeout: 8000, maximumAge: 600000 },
+    );
+  };
+
   const checkout = async () => {
+    if (fulfillment === "delivery" && !useSavedAddress && !address.trim()) {
+      toast.error("اكتب عنوان التوصيل");
+      return;
+    }
     const parsed = placeOrderSchema.safeParse({
       name,
       phone,
       lines: cart,
-      ...(tableNo.trim() ? { tableNo: tableNo.trim() } : {}),
+      ...(fulfillment === "pickup" && tableNo.trim() ? { tableNo: tableNo.trim() } : {}),
+      fulfillment,
+      ...(fulfillment === "delivery" && !useSavedAddress && address.trim() ? { address: address.trim() } : {}),
+      ...(fulfillment === "delivery" && locationUrl ? { locationUrl } : {}),
+      ...(fulfillment === "delivery" && useSavedAddress ? { useSavedAddress: true } : {}),
       ...(applied ? { promoCode: applied.code } : {}),
       paymentMethod: payMethod,
       ...(payMethod !== "cash" && receiptUrl ? { receiptUrl } : {}),
@@ -339,6 +416,22 @@ function MenuScreen() {
       setPromoMsg(null);
       setReceiptUrl(null);
       setPayMethod("cash");
+      setFulfillment("pickup");
+      setUseSavedAddress(false);
+      // نحفظ بيانات العميل على جهازه للمرة الجاية (الميزة أ)
+      try {
+        localStorage.setItem(
+          CUSTOMER_KEY,
+          JSON.stringify({
+            name,
+            phone,
+            ...(fulfillment === "delivery" && address.trim() ? { address: address.trim() } : {}),
+            ...(fulfillment === "delivery" && locationUrl ? { locationUrl } : {}),
+          } satisfies SavedCustomer),
+        );
+      } catch {
+        /* ignore */
+      }
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "تعذر إرسال الطلب");
     } finally {
@@ -629,6 +722,7 @@ function MenuScreen() {
                 placeholder="رقم التليفون"
                 className="h-12 bg-background"
               />
+              {fulfillment === "pickup" && (
               <Input
                 value={tableNo}
                 maxLength={10}
@@ -637,6 +731,86 @@ function MenuScreen() {
                 placeholder="رقم الترابيزة (اختياري — لو قاعد في الصالة)"
                 className="h-12 bg-background"
               />
+              )}
+
+            {/* طريقة الاستلام */}
+            <div className="mt-4 space-y-2">
+              <p className="text-xs font-bold text-muted-foreground">طريقة الاستلام</p>
+              <div className="grid grid-cols-2 gap-2">
+                {([
+                  { id: "pickup", label: "استلام من المحل" },
+                  { id: "delivery", label: `توصيل (+${deliveryFee} ج.م)` },
+                ] as const).map((f) => (
+                  <button
+                    key={f.id}
+                    type="button"
+                    onClick={() => {
+                      setFulfillment(f.id);
+                      setUseSavedAddress(false);
+                    }}
+                    className={
+                      "h-11 rounded-xl border text-xs font-black transition-all " +
+                      (fulfillment === f.id
+                        ? "border-primary bg-primary/15 text-primary"
+                        : "border-border bg-background text-muted-foreground")
+                    }
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </div>
+
+              {fulfillment === "delivery" && (
+                <div className="space-y-2 rounded-xl border border-border bg-background p-3">
+                  {useSavedAddress ? (
+                    <div className="flex items-center justify-between rounded-lg bg-primary/10 px-3 py-2 text-xs font-bold text-primary">
+                      <span>نوصّل لنفس عنوانك المحفوظ</span>
+                      <button
+                        type="button"
+                        className="font-bold text-destructive"
+                        onClick={() => setUseSavedAddress(false)}
+                      >
+                        تغيير
+                      </button>
+                    </div>
+                  ) : (
+                    <Input
+                      value={address}
+                      maxLength={250}
+                      onChange={(e) => {
+                        setAddress(e.target.value);
+                        setUseSavedAddress(false);
+                      }}
+                      placeholder="العنوان بالتفصيل (شارع / علامة مميزة قريبة)"
+                      className="h-12 bg-background"
+                    />
+                  )}
+
+                  {hasSavedAddress && !useSavedAddress && !address.trim() && (
+                    <button
+                      type="button"
+                      onClick={() => setUseSavedAddress(true)}
+                      className="h-10 w-full rounded-xl bg-primary/10 text-xs font-black text-primary"
+                    >
+                      نوصّل لنفس عنوانك المحفوظ
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={shareLocation}
+                    disabled={locating}
+                    className="h-10 w-full rounded-xl bg-secondary text-xs font-black"
+                  >
+                    {locating
+                      ? "بنجيب الموقع…"
+                      : locationUrl
+                        ? "تم مشاركة الموقع — تحديث"
+                        : "مشاركة موقعي (اختياري)"}
+                  </button>
+                  <p className="text-[11px] text-muted-foreground">هنأكد الطلب على رقمك قبل التوصيل.</p>
+                </div>
+              )}
             </div>
 
             <div className="mt-4 space-y-2">
@@ -758,6 +932,13 @@ function MenuScreen() {
               )}
             </div>
 
+            {fee > 0 && (
+              <div className="flex items-center justify-between px-1 text-xs text-muted-foreground">
+                <span>توصيل</span>
+                <span>+ {EGP(fee)}</span>
+              </div>
+            )}
+
             <div className="mt-2 flex items-center justify-between rounded-xl bg-primary/15 px-4 py-3">
               <span className="font-extrabold">الإجمالي</span>
               <span className="text-xl font-black text-primary">{EGP(total)}</span>
@@ -807,6 +988,9 @@ function OrderTracker({
           />
           <p className="text-xs text-muted-foreground">رقم طلبك</p>
           <p className="text-5xl font-black text-primary">#{order.orderNo}</p>
+          {order.fulfillment === "delivery" && (
+            <p className="text-xs font-extrabold text-primary">توصيل إلى: {order.address}</p>
+          )}
           {order.tableNo && (
             <p className="text-xs font-extrabold text-primary">ترابيزة {order.tableNo}</p>
           )}
@@ -926,6 +1110,12 @@ function OrderTracker({
               </div>
             ))}
           </div>
+          {order.deliveryFee > 0 && (
+            <div className="mt-2 flex items-center justify-between px-1 text-xs text-muted-foreground">
+              <span>توصيل</span>
+              <span className="font-bold">{EGP(order.deliveryFee)}</span>
+            </div>
+          )}
           <div className="mt-3 flex items-center justify-between rounded-xl bg-primary/15 px-3 py-2">
             <span className="font-extrabold">الإجمالي</span>
             <span className="text-lg font-black text-primary">{EGP(total)}</span>

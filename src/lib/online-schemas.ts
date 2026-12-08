@@ -92,6 +92,9 @@ export const ONLINE_STATUS_LABEL: Record<OnlineStatus, string> = {
 
 const CONTACT_MSG = "من فضلك اكتب اسمك ورقم تليفونك لتأكيد الطلب";
 
+export const fulfillmentSchema = z.enum(["pickup", "delivery"]);
+export type OnlineFulfillment = z.infer<typeof fulfillmentSchema>;
+
 export const placeOrderSchema = z.object({
   name: z.string().trim().min(2, CONTACT_MSG).max(60, "الاسم طويل جدًا"),
   phone: z
@@ -112,6 +115,34 @@ export const placeOrderSchema = z.object({
   paymentMethod: z.enum(["cash", "instapay", "vodafone"]).default("cash"),
   /** رابط صورة التحويل — إجباري مع التحويل */
   receiptUrl: z.string().trim().url("رابط صورة التحويل غير صالح").max(500).optional(),
+  /** طريقة الاستلام — استلام من المحل (الافتراضي) أو توصيل */
+  fulfillment: fulfillmentSchema.default("pickup"),
+  /** عنوان التوصيل — إجباري في حالة التوصيل (أو useSavedAddress) */
+  address: z.string().trim().max(250, "العنوان طويل جدًا").optional(),
+  /** لينك موقع العميل (خرائط جوجل) — اختياري */
+  locationUrl: z.string().trim().url("لينك الموقع غير صالح").max(400).optional(),
+  /** العميل اختار "نفس عنواني المحفوظ" */
+  useSavedAddress: z.boolean().optional(),
+}).superRefine((v, ctx) => {
+  if (v.fulfillment === "delivery" && !v.useSavedAddress && !v.address) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["address"], message: "اكتب عنوان التوصيل" });
+  }
+});
+
+/** بيوحّد رقم التليفون للمطابقة (من غير مسافات وشرطات و+) */
+export const normalizePhone = (p: string) => p.replace(/[\s-]/g, "").replace(/^\+/, "");
+
+/** العميل بيسأل: عندي عنوان محفوظ؟ — السيرفر بيرجع نعم/لا بس (مفيش بيانات) */
+export const lookupCustomerSchema = z.object({
+  phone: z.string().trim().regex(/^[0-9+\s-]{8,20}$/, CONTACT_MSG),
+});
+
+/** الكاشير يغيّر طريقة الاستلام (مثلًا العميل اتصل بعد ما طلب) */
+export const posSetFulfillmentSchema = z.object({
+  id: z.string().uuid(),
+  fulfillment: fulfillmentSchema,
+  address: z.string().trim().max(250, "العنوان طويل جدًا").optional(),
+  locationUrl: z.string().trim().url("لينك الموقع غير صالح").max(400).optional(),
 });
 
 export const orderKeySchema = z.object({
@@ -184,6 +215,11 @@ export interface OnlineOrderRow {
   verified_by: string | null;
   reject_note: string | null;
   table_no: string | null;
+  /** طريقة الاستلام — NULL = طلب قديم قبل الميزة */
+  fulfillment: OnlineFulfillment | null;
+  address: string | null;
+  location_url: string | null;
+  delivery_fee: number;
   created_at: string;
   updated_at: string;
 }
@@ -207,11 +243,18 @@ export interface CustomerOrderView {
   paymentStatus: OnlinePaymentStatus;
   rejectNote: string | null;
   tableNo: string | null;
+  fulfillment: OnlineFulfillment | null;
+  address: string | null;
+  locationUrl: string | null;
+  deliveryFee: number;
   createdAt: string;
 }
 
 export const sumLines = (lines: { unitPrice: number; qty: number }[]) =>
   Math.round(lines.reduce((s, l) => s + l.unitPrice * l.qty, 0) * 100) / 100;
+
+/** يقنّع العنوان في واجهة العميل (أول 12 حرف) */
+const maskAddress = (a: string | null) => (a && a.length > 12 ? `${a.slice(0, 12)}…` : a);
 
 export const toCustomerView = (row: Record<string, unknown>): CustomerOrderView => ({
   id: row["id"] as string,
@@ -232,5 +275,10 @@ export const toCustomerView = (row: Record<string, unknown>): CustomerOrderView 
   paymentStatus: ((row["payment_status"] ?? "unpaid") as OnlinePaymentStatus),
   rejectNote: (row["reject_note"] ?? null) as string | null,
   tableNo: (row["table_no"] ?? null) as string | null,
+  fulfillment: (row["fulfillment"] ?? null) as OnlineFulfillment | null,
+  // للعميل: العنوان مقنّع (حمايةً من التخمين برقم تليفون) — الكاشير بيشوفه كامل
+  address: maskAddress((row["address"] ?? null) as string | null),
+  locationUrl: (row["location_url"] ?? null) as string | null,
+  deliveryFee: Number(row["delivery_fee"] ?? 0),
   createdAt: row["created_at"] as string,
 });
