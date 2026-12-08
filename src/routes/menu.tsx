@@ -732,6 +732,7 @@ function MenuScreen() {
                 className="h-12 bg-background"
               />
               )}
+            </div>
 
             {/* طريقة الاستلام */}
             <div className="mt-4 space-y-2">
