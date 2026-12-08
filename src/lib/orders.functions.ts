@@ -215,7 +215,7 @@ async function loadOrder(db: D1Database, orderId: string): Promise<OrderDTO> {
 /** إعادة حساب مجاميع فاتورة من أسطرها (بدون شرط الحالة) */
 async function recalcOrder(db: D1Database, orderId: string) {
   const head = await db
-    .prepare("SELECT discount, service_rate, tax_rate FROM orders WHERE id = ?")
+    .prepare("SELECT discount, service_rate, tax_rate, delivery_fee FROM orders WHERE id = ?")
     .bind(orderId)
     .first<{ discount: number; service_rate: number; tax_rate: number; delivery_fee: number }>();
   if (!head) throw new Error("الفاتورة غير موجودة");
